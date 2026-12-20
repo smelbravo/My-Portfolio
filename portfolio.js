@@ -1,45 +1,27 @@
 const filters = document.querySelector('#project-filters');
-const buttons = filters.querySelectorAll('button');
-const cards = document.querySelectorAll('.card');
+const buttons = [...filters.querySelectorAll('button')];
+const toolbar = document.querySelector('#project-toolbar');
+const search = document.querySelector('#project-search');
+const cards = [...document.querySelectorAll('.card')];
 const featured = document.querySelector('.featured');
 const archive = document.querySelector('.archive');
 const status = document.querySelector('#filter-status');
-
-archive.open = false;
-filters.hidden = false;
-
-for (const button of buttons) {
-  button.addEventListener('click', () => {
-    const category = button.dataset.filter;
-    const showAll = category === 'Todos';
-    let count = 0;
-
-    for (const candidate of buttons) {
-      candidate.setAttribute('aria-pressed', String(candidate === button));
-    }
-
-    for (const card of cards) {
-      card.hidden = !showAll && card.dataset.category !== category;
-      if (!card.hidden) count += 1;
-    }
-
-    featured.hidden = !featured.querySelector('.card:not([hidden])');
-    archive.hidden = !archive.querySelector('.card:not([hidden])');
-    archive.open = !showAll;
-    announceFilter(button, count);
-  });
-}
-
+const empty = document.querySelector('#empty-state');
 const picker = document.querySelector('#language-picker');
-const languages = picker.querySelectorAll('button');
+const languages = [...picker.querySelectorAll('button')];
 const languageKey = 'portfolio-language';
-const translatedText = Array.from(document.querySelectorAll('[data-en]'), element => {
-  const node = Array.from(element.childNodes).find(child => child.nodeType === Node.TEXT_NODE && child.data.trim());
-  const original = node.data;
-  return { node, original, english: original.replace(original.trim(), element.dataset.en) };
+const searchText = new Map(cards.map(card => {
+  const translations = [...card.querySelectorAll('[data-en]')].map(element => element.dataset.en);
+  return [card, normalize([card.textContent, card.dataset.category, ...translations].join(' '))];
+}));
+
+const translatedText = [...document.querySelectorAll('[data-en]')].flatMap(element => {
+  const node = [...element.childNodes].find(child => child.nodeType === Node.TEXT_NODE && child.data.trim());
+  if (!node) return [];
+  return [{ node, original: node.data, english: node.data.replace(node.data.trim(), element.dataset.en) }];
 });
-const translatedAttributes = ['aria-label', 'alt', 'content'].flatMap(attribute =>
-  Array.from(document.querySelectorAll(`[data-en-${attribute}]`), element => ({
+const translatedAttributes = ['aria-label', 'alt', 'content', 'placeholder'].flatMap(attribute =>
+  [...document.querySelectorAll(`[data-en-${attribute}]`)].map(element => ({
     element,
     attribute,
     original: element.getAttribute(attribute),
@@ -47,14 +29,29 @@ const translatedAttributes = ['aria-label', 'alt', 'content'].flatMap(attribute 
   }))
 );
 
-function announceFilter(button, count) {
+function normalize(value) {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+}
+
+function filterProjects() {
+  const active = buttons.find(button => button.getAttribute('aria-pressed') === 'true');
+  const category = active.dataset.filter;
+  const query = normalize(search.value);
   const english = document.documentElement.lang === 'en';
-  if (button.dataset.filter === 'Todos') {
-    status.textContent = english ? 'All projects' : 'Todos os projetos';
-  } else {
-    const category = button.textContent;
-    status.textContent = english ? `${count} projects in ${category}` : `${count} projetos na categoria ${category}`;
+  let count = 0;
+
+  for (const card of cards) {
+    card.hidden = (category !== 'Todos' && card.dataset.category !== category) || !searchText.get(card).includes(query);
+    if (!card.hidden) count += 1;
   }
+
+  featured.hidden = !featured.querySelector('.card:not([hidden])');
+  archive.hidden = !archive.querySelector('.card:not([hidden])');
+  if (query || category !== 'Todos') archive.open = true;
+  empty.hidden = count > 0;
+  status.textContent = english
+    ? `${count} ${count === 1 ? 'project' : 'projects'}`
+    : `${count} ${count === 1 ? 'projeto' : 'projetos'}`;
 }
 
 function setLanguage(language) {
@@ -69,11 +66,18 @@ function setLanguage(language) {
   for (const button of languages) {
     button.setAttribute('aria-pressed', String(button.lang === document.documentElement.lang));
   }
-  if (status.textContent) {
-    const activeFilter = filters.querySelector('[aria-pressed="true"]');
-    announceFilter(activeFilter, Array.from(cards).filter(card => !card.hidden).length);
-  }
+  filterProjects();
 }
+
+for (const button of buttons) {
+  button.addEventListener('click', () => {
+    for (const candidate of buttons) {
+      candidate.setAttribute('aria-pressed', String(candidate === button));
+    }
+    filterProjects();
+  });
+}
+search.addEventListener('input', filterProjects);
 
 let savedLanguage;
 try {
@@ -81,7 +85,10 @@ try {
 } catch {
   // The selector still works when storage is unavailable.
 }
+archive.open = false;
 setLanguage(savedLanguage);
+filters.hidden = false;
+toolbar.hidden = false;
 picker.hidden = false;
 
 for (const button of languages) {
